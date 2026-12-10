@@ -134,6 +134,13 @@ export const mockStore = reactive<AchatMockState>({
   ],
   receptions: [
     {
+      id: 60, referenceBR: 'BR-0060', bcId: 80, referenceBL: 'BL-2026-080',
+      dateReception: '2026-11-29T09:10:00+03:00', dateValidation: '2026-11-29T09:25:00+03:00', validee: true, stockMisAJour: true,
+      lignes: [
+        { ligneBcId: 800, quantiteBl: 8, quantiteRecueBr: 8, conformeQualite: true }
+      ]
+    },
+    {
       id: 61, referenceBR: 'BR-0061', bcId: 85, referenceBL: 'BL-2026-085',
       dateReception: '2026-12-06T09:15:00+03:00', dateValidation: '2026-12-06T09:30:00+03:00', validee: true, stockMisAJour: true,
       lignes: [

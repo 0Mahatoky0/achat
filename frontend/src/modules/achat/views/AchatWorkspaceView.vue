@@ -63,6 +63,12 @@ function openReception(bcId: number): void {
   selectedPageId.value = 'receptions';
 }
 
+function openCommande(bcId: number): void {
+  navigationDaId.value = undefined;
+  navigationBcId.value = bcId;
+  selectedPageId.value = 'commandes';
+}
+
 function openFacture(bcId: number): void {
   navigationDaId.value = undefined;
   navigationBcId.value = bcId;
@@ -182,6 +188,7 @@ watch(selectedRole, loadNotifications, { immediate: true });
         :initial-bc-id="navigationBcId"
         @open-comparison="openComparison"
         @open-demande="openDemande"
+        @open-commande="openCommande"
         @open-reception="openReception"
         @open-facture="openFacture"
         @open-reclamation="openReclamation"

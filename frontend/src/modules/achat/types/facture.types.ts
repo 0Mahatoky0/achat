@@ -31,6 +31,7 @@ export interface LigneFactureRapprochementResponse {
 export interface FactureResponse {
   id: number;
   numeroFactureFournisseur: string;
+  dateFacture: ISODateString;
   bcId: number;
   referenceBc: string;
   fournisseurId: number;

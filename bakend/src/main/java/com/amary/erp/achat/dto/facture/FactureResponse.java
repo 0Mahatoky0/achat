@@ -8,6 +8,7 @@ import java.util.List;
 public record FactureResponse(
         Long id,
         String numeroFactureFournisseur,
+        LocalDate dateFacture,
         Long bcId,
         String referenceBc,
         Long fournisseurId,

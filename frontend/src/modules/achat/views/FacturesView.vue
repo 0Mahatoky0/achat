@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
@@ -14,15 +14,22 @@ import type { CreateFactureRequest, FactureResponse, ModePaiement, PaiementRespo
 import { bonsCommandeApi } from '../api/bonsCommande.api';
 import { facturesApi } from '../api/factures.api';
 import { paiementsApi } from '../api/paiements.api';
+import { receptionsApi } from '../api/receptions.api';
 import { useAchatAction } from '../composables/useAchatAction';
 import { formatDateIso, formatMontantAr } from '@/shared/utils/formatters';
+import type { UserRole } from '@/shared/types/common.types';
+import type { ReceptionResponse } from '../types/reception.types';
+import FactureFiche from '../components/FactureFiche.vue';
 
-const props = defineProps<{ initialBcId?: number }>();
+const props = defineProps<{ role: UserRole; initialBcId?: number }>();
+const emit = defineEmits<{ openCommande: [bcId: number] }>();
 const { loading, error, run } = useAchatAction();
 const commandes = ref<BcResponse[]>([]);
 const factures = ref<FactureResponse[]>([]);
 const paiements = ref<PaiementResponse[]>([]);
 const selectedFacture = ref<FactureResponse>();
+const detailFacture = ref<FactureResponse>();
+const receptions = ref<ReceptionResponse[]>([]);
 const dialogVisible = ref(false);
 const paymentDialogVisible = ref(false);
 const dateEcheance = ref('');
@@ -42,6 +49,11 @@ const form = reactive<CreateFactureRequest>({
   dateFacture: new Date().toISOString().slice(0, 10),
   lignes: []
 });
+const commandeDetail = computed(() =>
+  detailFacture.value
+    ? commandes.value.find((commande) => commande.id === detailFacture.value?.bcId)
+    : undefined
+);
 
 async function load(): Promise<void> {
   const commandList = await run(() => bonsCommandeApi.lister());
@@ -54,6 +66,7 @@ async function load(): Promise<void> {
 }
 
 function openCreate(): void {
+  detailFacture.value = undefined;
   form.bcId = 0;
   form.numeroFactureFournisseur = '';
   form.dateFacture = new Date().toISOString().slice(0, 10);
@@ -83,12 +96,38 @@ async function createInvoice(): Promise<void> {
   if (result) {
     dialogVisible.value = false;
     await load();
+    await openDetail(result);
   }
 }
 
 async function reevaluate(invoice: FactureResponse): Promise<void> {
-  await run(() => facturesApi.reevaluer(invoice.id));
+  const updated = await run(() => facturesApi.reevaluer(invoice.id));
+  if (updated && detailFacture.value?.id === updated.id) {
+    detailFacture.value = updated;
+  }
   await load();
+}
+
+async function openDetail(invoice: FactureResponse): Promise<void> {
+  const related = await run(() =>
+    Promise.all([
+      facturesApi.getById(invoice.id),
+      receptionsApi.listerParBonCommande(invoice.bcId),
+      paiementsApi.listerParFacture(invoice.id)
+    ])
+  );
+  if (!related) return;
+  const [freshInvoice, relatedReceptions, invoicePayments] = related;
+  detailFacture.value = freshInvoice;
+  selectedFacture.value = freshInvoice;
+  receptions.value = relatedReceptions;
+  paiements.value = invoicePayments;
+}
+
+function backToList(): void {
+  detailFacture.value = undefined;
+  receptions.value = [];
+  paiements.value = [];
 }
 
 async function openPayment(invoice: FactureResponse): Promise<void> {
@@ -128,10 +167,16 @@ async function executePayment(payment: PaiementResponse): Promise<void> {
     return;
   }
   const result = await run(() => paiementsApi.executer(payment.id, transactionReference.value));
-  if (result && selectedFacture.value) {
+  const factureId = selectedFacture.value?.id;
+  if (result && factureId) {
     executingPaymentId.value = undefined;
     transactionReference.value = '';
-    await openPayment(selectedFacture.value);
+    const updatedInvoice = await run(() => facturesApi.getById(factureId));
+    if (updatedInvoice) {
+      selectedFacture.value = updatedInvoice;
+      if (detailFacture.value?.id === factureId) detailFacture.value = updatedInvoice;
+      await openPayment(updatedInvoice);
+    }
     await load();
   }
 }
@@ -147,7 +192,7 @@ watch(
     if (!bcId) return;
     const invoice = factures.value.find((item) => item.bcId === bcId);
     if (invoice) {
-      await openPayment(invoice);
+      await openDetail(invoice);
       return;
     }
     const command = commandes.value.find((item) => item.id === bcId);
@@ -164,27 +209,44 @@ watch(
 
 <template>
   <section class="page">
-    <header class="page-heading">
-      <div><h1>Factures et paiements</h1><p>Rapprochement 3-way, blocages et règlements autorisés.</p></div>
-      <Button label="Saisir une facture" icon="pi pi-plus" @click="openCreate" />
-    </header>
     <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
-    <DataTable :value="factures" :loading="loading" data-key="id" striped-rows responsive-layout="scroll">
-      <Column field="numeroFactureFournisseur" header="Facture fournisseur" />
-      <Column field="referenceBc" header="Bon de commande" />
-      <Column field="fournisseurNom" header="Fournisseur" />
-      <Column field="montantTotal" header="Montant"><template #body="{ data }">{{ formatAmount(data.montantTotal) }}</template></Column>
-      <Column header="Échéance"><template #body="{ data }">{{ formatDateIso(data.dateEcheancePaiement) }}</template></Column>
-      <Column header="Statut"><template #body="{ data }"><Tag :severity="data.bloquee ? 'danger' : data.statut === 'PAYEE' ? 'success' : 'info'" :value="data.statut" /></template></Column>
-      <Column header="Actions">
-        <template #body="{ data }">
-          <div class="actions">
-            <Button v-if="data.bloquee" label="Réévaluer" size="small" severity="secondary" :loading="loading" @click="reevaluate(data)" />
-            <Button v-if="!data.bloquee" label="Paiements" size="small" @click="openPayment(data)" />
-          </div>
-        </template>
-      </Column>
-    </DataTable>
+    <template v-if="detailFacture">
+      <div class="breadcrumb">
+        <Button label="Factures et paiements" text @click="backToList" /> › {{ detailFacture.numeroFactureFournisseur }}
+      </div>
+      <FactureFiche
+        :facture="detailFacture"
+        :commande="commandeDetail"
+        :receptions="receptions"
+        :paiements="paiements"
+        :role="role"
+        :loading="loading"
+        @reevaluate="reevaluate"
+        @open-payments="openPayment"
+        @open-commande="emit('openCommande', $event)"
+      />
+    </template>
+    <template v-else>
+      <header class="page-heading">
+        <div><h1>Factures et paiements</h1><p>Factures fournisseurs, rapprochement 3-way, échéances et règlements.</p></div>
+        <Button label="Saisir une facture" icon="pi pi-plus" @click="openCreate" />
+      </header>
+      <DataTable :value="factures" :loading="loading" data-key="id" striped-rows responsive-layout="scroll">
+        <Column field="id" header="ID" />
+        <Column field="numeroFactureFournisseur" header="Facture fournisseur" />
+        <Column field="referenceBc" header="Bon de commande" />
+        <Column field="fournisseurNom" header="Fournisseur" />
+        <Column field="montantTotal" header="Montant"><template #body="{ data }">{{ formatAmount(data.montantTotal) }}</template></Column>
+        <Column header="Échéance"><template #body="{ data }">{{ formatDateIso(data.dateEcheancePaiement) }}</template></Column>
+        <Column header="Statut"><template #body="{ data }"><Tag :severity="data.bloquee ? 'danger' : data.statut === 'PAYEE' ? 'success' : 'info'" :value="data.bloquee ? 'Bloquée' : data.statut === 'PAYEE' ? 'Payée' : 'Validée'" /></template></Column>
+        <Column header="">
+          <template #body="{ data }">
+            <Button label="Voir la fiche" icon="pi pi-eye" size="small" @click="openDetail(data)" />
+          </template>
+        </Column>
+      </DataTable>
+      <Message v-if="!factures.length && !loading" severity="info" :closable="false">Aucune facture fournisseur enregistrée.</Message>
+    </template>
 
     <Dialog v-model:visible="dialogVisible" modal header="Saisir une facture fournisseur" :style="{ width: 'min(48rem, 96vw)' }">
       <form class="form-grid" @submit.prevent="createInvoice">
@@ -203,7 +265,7 @@ watch(
       </form>
     </Dialog>
 
-    <Dialog v-model:visible="paymentDialogVisible" modal header="Planifier un paiement" :style="{ width: 'min(44rem, 96vw)' }">
+    <Dialog v-model:visible="paymentDialogVisible" modal header="Gestion des paiements" :style="{ width: 'min(44rem, 96vw)' }">
       <template v-if="selectedFacture">
         <p><strong>{{ selectedFacture.numeroFactureFournisseur }}</strong> · {{ formatAmount(selectedFacture.montantTotal) }}</p>
         <Message v-if="selectedFacture.bloquee" severity="warn" :closable="false">Le paiement est impossible tant que la facture est bloquée : {{ selectedFacture.motifBlocage }}</Message>
@@ -238,6 +300,7 @@ watch(
 .page-heading, .actions, .dialog-actions { align-items: center; display: flex; gap: 0.5rem; justify-content: space-between; }
 .page-heading h1 { font-size: 1.4rem; margin: 0; }
 .page-heading p, .muted { color: var(--p-text-muted-color); margin: 0.3rem 0 0; }
+.breadcrumb { align-items: center; color: var(--p-text-muted-color); display: flex; gap: 0.25rem; }
 .form-grid { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 label { display: grid; font-size: 0.85rem; gap: 0.35rem; }
 label :deep(.p-inputtext), label :deep(.p-select) { width: 100%; }

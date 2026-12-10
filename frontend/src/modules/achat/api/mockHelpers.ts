@@ -83,6 +83,7 @@ export function toFactureResponse(facture: FactureModel): FactureResponse {
   return {
     id: facture.id,
     numeroFactureFournisseur: facture.numeroFournisseur,
+    dateFacture: facture.dateFacture,
     bcId: facture.bcId,
     referenceBc: bonCommande.reference,
     fournisseurId: bonCommande.fournisseurId,
