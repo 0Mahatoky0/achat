@@ -1,4 +1,5 @@
 # todo 
 - [x] creer les models de base
-- [] definir les contrat api 
+- [x] definir les contrat api
+- [ ] definir les services et les contrat de service bakend
 - [] diviser le travail entre 4 personne
